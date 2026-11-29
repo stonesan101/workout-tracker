@@ -5,6 +5,7 @@ import ExerciseCard from "./components/ExerciseCard.jsx";
 import HistoryModal from "./components/HistoryModal.jsx";
 import ConfirmDialog from "./components/ConfirmDialog.jsx";
 import UndoToast from "./components/UndoToast.jsx";
+import RestTimer from "./components/RestTimer.jsx";
 import {loadGroups, saveGroups} from "./lib/storage.js";
 import {
     addExercise,
@@ -19,6 +20,7 @@ import {roundWeight, sanitizeDecimalInput, sanitizeIntegerInput} from "./lib/num
 import {finishExercise, removeSession} from "./lib/sessions.js";
 import {removePersonalBest} from "./lib/personalBests.js";
 import {formatDate, formatSet, pluralize} from "./lib/format.js";
+import {clearRestTimer, isLoggedReps, loadRestTimer, saveRestTimer, startRestTimer} from "./lib/restTimer.js";
 
 function sanitizeSetField(field, value) {
     return field === "weight" ? sanitizeDecimalInput(value) : sanitizeIntegerInput(value);
@@ -32,10 +34,16 @@ export default function App() {
     const [historyFor, setHistoryFor] = useState(null); // {groupName, exerciseId}
     const [pendingDelete, setPendingDelete] = useState(null); // {title, message, undoMessage, apply}
     const [undo, setUndo] = useState(null); // {message, snapshot}
+    const [restTimer, setRestTimer] = useState(loadRestTimer); // {startedAt, label}
 
     useEffect(() => {
         saveGroups(groups);
     }, [groups]);
+
+    useEffect(() => {
+        if (restTimer) saveRestTimer(restTimer);
+        else clearRestTimer();
+    }, [restTimer]);
 
     const dismissUndo = useCallback(() => setUndo(null), []);
 
@@ -56,6 +64,18 @@ export default function App() {
         setGroups((prev) => addExercise(prev, groupName, exercise));
         setOpenExerciseId(exercise.id);
         setDrafts((prev) => ({...prev, [groupName]: ""}));
+    }
+
+    function handleSetChange(groupName, exerciseId, setId, field, value) {
+        const clean = sanitizeSetField(field, value);
+        changeSets(groupName, exerciseId, (sets) => sets.map((s) => (s.id === setId ? {...s, [field]: clean} : s)));
+
+        // Logging reps starts (or restarts) the rest timer.
+        if (field === "reps" && isLoggedReps(clean)) {
+            const exercise = findExercise(groups, groupName, exerciseId);
+            const setNumber = exercise.sets.findIndex((s) => s.id === setId) + 1;
+            setRestTimer(startRestTimer(`${exercise.name} · set ${setNumber}`));
+        }
     }
 
     function handleRename(groupName, exerciseId, value) {
@@ -129,6 +149,8 @@ export default function App() {
                     </div>
                 </header>
 
+                <RestTimer key={restTimer?.startedAt} timer={restTimer} onDismiss={() => setRestTimer(null)}/>
+
                 <main className="space-y-4">
                     {Object.entries(groups).map(([groupName, group]) => (
                         <MuscleGroupSection
@@ -156,8 +178,7 @@ export default function App() {
                                         })}
                                         onFieldBlur={(field) => changeExercise(groupName, id, (ex) => ({...ex, [field]: roundWeight(ex[field])}))}
                                         onAddSet={() => changeSets(groupName, id, (sets) => [...sets, createSet()])}
-                                        onSetChange={(setId, field, value) => changeSets(groupName, id, (sets) =>
-                                            sets.map((s) => (s.id === setId ? {...s, [field]: sanitizeSetField(field, value)} : s)))}
+                                        onSetChange={(setId, field, value) => handleSetChange(groupName, id, setId, field, value)}
                                         onSetWeightBlur={(setId) => changeSets(groupName, id, (sets) =>
                                             sets.map((s) => (s.id === setId ? {...s, weight: roundWeight(s.weight)} : s)))}
                                         onRemoveSet={(setId) => changeSets(groupName, id, (sets) => sets.filter((s) => s.id !== setId))}
